@@ -1,0 +1,18 @@
+[
+    {
+        "user_id": "user_001",
+        "location": "New York, USA",
+        "latitude": 40.7128,
+        "longitude": -74.006,
+        "timestamp": "2026-12-18T08:00:00+00:00",
+        "device": "Windows Laptop"
+    },
+    {
+        "user_id": "user_001",
+        "location": "Tokyo, Japan",
+        "latitude": 35.6762,
+        "longitude": 139.6503,
+        "timestamp": "2026-12-18T08:30:00+00:00",
+        "device": "Android Phone"
+    }
+]
