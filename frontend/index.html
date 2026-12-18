@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>LoginGuard â€” Security Monitoring Dashboard</title>
+  <title>LoginGuard - Security Monitoring</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -40,7 +40,7 @@
 
     .container {
       display: grid;
-      grid-template-columns: 1fr 320px;
+      grid-template-columns: 1fr 280px;
       gap: 16px;
       padding: 16px;
       align-items: start;
@@ -60,12 +60,11 @@
     }
 
     #map {
-      height: 380px;
+      height: 340px;
       border-radius: 8px;
       z-index: 1;
     }
 
-    /* Small fixed doughnut chart */
     .chart-wrap {
       width: 170px;
       height: 170px;
@@ -86,8 +85,8 @@
     }
     .summary-list li:last-child { border-bottom: none; }
 
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 8px; border-bottom: 1px solid #334155; text-align: left; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { padding: 8px; border-bottom: 1px solid #334155; text-align: left; vertical-align: top; }
     th { color: #94a3b8; font-weight: 600; }
 
     .badge {
@@ -101,11 +100,24 @@
     .Medium   { background: #713f12; color: #fde68a; }
     .High     { background: #7c2d12; color: #fdba74; }
     .Critical { background: #7f1d1d; color: #fca5a5; }
+    .decision { font-weight: 600; color: #cbd5e1; }
+    .mfa-btn {
+      background: #2563eb;
+      color: white;
+      border: none;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      cursor: pointer;
+      margin-top: 4px;
+    }
+    .mfa-btn:hover { background: #1d4ed8; }
+    .mfa-status { font-size: 11px; color: #86efac; margin-top: 4px; }
   </style>
 </head>
 <body>
   <header>
-    <h1>ðŸ›¡ï¸ LoginGuard â€” Security Monitoring</h1>
+    <h1>LoginGuard - Security Monitoring</h1>
     <span id="status" style="font-size:12px;color:#94a3b8;">Loading...</span>
   </header>
 
@@ -117,45 +129,41 @@
   </div>
 
   <div class="container">
-    <!-- Left: working OpenStreetMap -->
     <div class="card">
       <h2>Login Map</h2>
       <div id="map"></div>
     </div>
 
-    <!-- Right: small chart + summary -->
     <div style="display:flex; flex-direction:column; gap:16px;">
       <div class="card">
         <h2>Risk Level Distribution</h2>
-        <div class="chart-wrap">
-          <canvas id="riskChart"></canvas>
-        </div>
+        <div class="chart-wrap"><canvas id="riskChart"></canvas></div>
       </div>
-
       <div class="card">
         <h2>Detection Layers</h2>
         <ul class="summary-list">
-          <li><span>Layer 1 â€” Geospatial</span><span>Haversine + speed</span></li>
-          <li><span>Layer 2 â€” Behavioural</span><span>User baseline</span></li>
-          <li><span>Layer 3 â€” ML</span><span>LogReg / RF / XGB / IF</span></li>
+          <li><span>Layer 1 - Geospatial</span><span>Haversine + speed</span></li>
+          <li><span>Layer 2 - Behavioural</span><span>User baseline</span></li>
+          <li><span>Layer 3 - ML</span><span>LogReg / RF / XGB / IF</span></li>
           <li><span>VPN Suppression</span><span>Active</span></li>
+          <li><span>Response Engine</span><span>Graduated MFA</span></li>
         </ul>
       </div>
     </div>
   </div>
 
   <div class="card" style="margin: 0 16px 16px 16px;">
-    <h2>Flagged Alerts (High / Critical / Medium)</h2>
-    <div style="max-height:340px;overflow:auto;">
+    <h2>Flagged Alerts (Medium / High / Critical)</h2>
+    <div style="max-height:360px;overflow:auto;">
       <table>
         <thead>
           <tr>
             <th>User</th>
             <th>Time</th>
-            <th>From â†’ To</th>
+            <th>From -&gt; To</th>
             <th>Score</th>
             <th>Level</th>
-            <th>Action</th>
+            <th>Response Action</th>
           </tr>
         </thead>
         <tbody id="alerts-body"></tbody>
@@ -165,13 +173,27 @@
 
   <script>
     const API = "http://127.0.0.1:8000";
-
-    // Free OpenStreetMap tile layer (no API key needed)
     const map = L.map('map').setView([20, 0], 2);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/">OpenStreetMap</a> contributors'
+      attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
+
+    async function verifyMfa(challengeId, cellId) {
+      try {
+        const res = await fetch(`${API}/api/response/mfa/verify`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ challenge_id: challengeId, success: true })
+        });
+        const data = await res.json();
+        document.getElementById(cellId).innerHTML =
+          `<span class="mfa-status">Verified (${data.status || "ok"})</span>`;
+      } catch (e) {
+        document.getElementById(cellId).innerHTML =
+          `<span style="color:#fca5a5;font-size:11px;">Verification failed</span>`;
+      }
+    }
 
     async function loadDashboard() {
       try {
@@ -183,7 +205,7 @@
         const alerts = alertsRes.alerts || [];
         const events = eventsRes.events || [];
 
-        document.getElementById("status").textContent = "Connected to API âœ“";
+        document.getElementById("status").textContent = "Connected to API";
         document.getElementById("stat-alerts").textContent = alerts.length;
         document.getElementById("stat-events").textContent = events.length;
         document.getElementById("stat-critical").textContent = alerts.filter(a => a.level === "Critical").length;
@@ -191,20 +213,29 @@
 
         const tbody = document.getElementById("alerts-body");
         tbody.innerHTML = "";
-        alerts.forEach(a => {
+
+        alerts.forEach((a, idx) => {
+          const challengeId = a.response?.mfa_challenge?.challenge_id || null;
+          const cellId = `mfa-cell-${idx}`;
+          const decision = a.response?.decision || "ALLOW";
           const tr = document.createElement("tr");
           tr.innerHTML = `
             <td>${a.user_id}</td>
             <td>${new Date(a.timestamp).toLocaleString()}</td>
-            <td>${a.prev_location} â†’ ${a.location}</td>
+            <td>${a.prev_location} -&gt; ${a.location}</td>
             <td>${a.risk_score}</td>
             <td><span class="badge ${a.level}">${a.level}</span></td>
-            <td>${a.action}</td>
+            <td>
+              <div class="decision">${decision}</div>
+              <div style="font-size:11px;color:#94a3b8;">${a.action}</div>
+              <div id="${cellId}">
+                ${challengeId ? `<button class="mfa-btn" onclick="verifyMfa('${challengeId}', '${cellId}')">Simulate MFA Verify</button>` : ""}
+              </div>
+            </td>
           `;
           tbody.appendChild(tr);
         });
 
-        // Map markers (colour by level) + popup with route info
         alerts.forEach(a => {
           const ev = events.find(e => e.user_id === a.user_id && e.timestamp === a.timestamp);
           if (ev) {
@@ -215,18 +246,15 @@
               fillColor: color,
               fillOpacity: 0.85,
               weight: 2
-            })
-            .addTo(map)
-            .bindPopup(`
+            }).addTo(map).bindPopup(`
               <b>${a.user_id}</b><br/>
               ${a.level} (Score: ${a.risk_score})<br/>
-              ${a.prev_location} â†’ ${a.location}<br/>
-              <small>${a.action}</small>
+              ${a.prev_location} -&gt; ${a.location}<br/>
+              <small>${a.response?.decision || ""}</small>
             `);
           }
         });
 
-        // Small doughnut chart
         const ctx = document.getElementById('riskChart');
         const counts = ["Low","Medium","High","Critical"].map(l => alerts.filter(a => a.level === l).length);
         new Chart(ctx, {
@@ -251,7 +279,7 @@
           }
         });
       } catch (e) {
-        document.getElementById("status").textContent = "API error â€” is FastAPI running on :8000?";
+        document.getElementById("status").textContent = "API error - is FastAPI running on :8000?";
         console.error(e);
       }
     }
